@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pencil, Play, RotateCcw, Sparkles, Square } from 'lucide-react';
+import { Pause, Pencil, Play, RotateCcw, Sparkles } from 'lucide-react';
 import {
   ArcsAnalyticsIcon,
   BrandLogo,
@@ -13,15 +13,20 @@ import { KpiCards } from './components/KpiCards';
 import { SalesSplineChart } from './components/SalesSplineChart';
 import { SecondaryViews } from './components/SecondaryViews';
 import {
+  DEFAULT_CONSOLIDATED_TITLE,
+  LOOP_SEQUENCE,
   NavTab,
+  PeriodKey,
   QuarterData,
   QuarterKey,
+  buildConsolidatedData,
   computePointMetrics,
   createDefaultQuarters,
   generatePresetSeries,
 } from './data/dashboardData';
 
-const STORAGE_KEY = 'psdigilabs_q1_sales_v1';
+const STORAGE_KEY = 'psdigilabs_q1_sales_v2';
+const LOOP_INTERVAL_MS = 4000;
 
 const SIDEBAR_ITEMS: Array<{
   id: NavTab;
@@ -35,41 +40,79 @@ const SIDEBAR_ITEMS: Array<{
   { id: 'help', label: 'Showcase Info', icon: <HelpPinIcon /> },
 ];
 
-function loadSavedQuarters(): Record<QuarterKey, QuarterData> {
+interface SavedPayload {
+  quarters: Record<QuarterKey, QuarterData>;
+  consolidatedTitle?: string;
+}
+
+function loadSavedState(): SavedPayload {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultQuarters();
-    const parsed = JSON.parse(raw) as Record<QuarterKey, QuarterData>;
-    if (parsed && parsed.Q1 && Array.isArray(parsed.Q1.points)) {
+    if (!raw) return { quarters: createDefaultQuarters() };
+    const parsed = JSON.parse(raw) as SavedPayload;
+    if (parsed?.quarters?.Q1 && Array.isArray(parsed.quarters.Q1.points)) {
       return parsed;
     }
   } catch {
     // ignore invalid localStorage data
   }
-  return createDefaultQuarters();
+  return { quarters: createDefaultQuarters() };
 }
 
 export function App() {
-  const [quartersMap, setQuartersMap] = useState<Record<QuarterKey, QuarterData>>(loadSavedQuarters);
+  const initialSaved = useMemo(() => loadSavedState(), []);
+  const [quartersMap, setQuartersMap] = useState<Record<QuarterKey, QuarterData>>(
+    initialSaved.quarters
+  );
+  const [consolidatedTitle, setConsolidatedTitle] = useState<string>(
+    initialSaved.consolidatedTitle || DEFAULT_CONSOLIDATED_TITLE
+  );
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
-  const [quarter, setQuarter] = useState<QuarterKey>('Q1');
-  const [editMode, setEditMode] = useState(false);
-  const [replayKey, setReplayKey] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [liveSim, setLiveSim] = useState(false);
-  const [simTick, setSimTick] = useState(0);
+  const [period, setPeriod] = useState<PeriodKey>('Q1');
+  const [autoLoop, setAutoLoop] = useState<boolean>(true);
+  const [editMode, setEditMode] = useState<boolean>(false);
+  const [replayKey, setReplayKey] = useState<number>(0);
+  const [menuOpen, setMenuOpen] = useState<boolean>(false);
+  const [liveSim, setLiveSim] = useState<boolean>(false);
+  const [simTick, setSimTick] = useState<number>(0);
   const popoverRef = useRef<HTMLDivElement>(null);
+
+  const isEmbed = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      new URLSearchParams(window.location.search).get('embed') === '1' ||
+      window.self !== window.top
+    );
+  }, []);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(quartersMap));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ quarters: quartersMap, consolidatedTitle })
+      );
     } catch {
       // ignore storage quota errors
     }
-  }, [quartersMap]);
+  }, [quartersMap, consolidatedTitle]);
+
+  // Automatic non-stop Quarter-after-Quarter loop (Q1 -> Q2 -> Q3 -> Q4 -> ALL -> Q1 ...)
+  useEffect(() => {
+    if (!autoLoop || editMode || activeTab !== 'dashboard') return;
+
+    const timer = window.setInterval(() => {
+      setPeriod((prev) => {
+        const idx = LOOP_SEQUENCE.indexOf(prev);
+        return LOOP_SEQUENCE[(idx + 1) % LOOP_SEQUENCE.length];
+      });
+      setReplayKey((k) => k + 1);
+    }, LOOP_INTERVAL_MS);
+
+    return () => window.clearInterval(timer);
+  }, [autoLoop, editMode, activeTab, replayKey]);
 
   useEffect(() => {
-    if (!liveSim) {
+    if (!liveSim || editMode) {
       setSimTick(0);
       return;
     }
@@ -77,7 +120,7 @@ export function App() {
       setSimTick((prev) => prev + 1);
     }, 2200);
     return () => window.clearInterval(timer);
-  }, [liveSim]);
+  }, [liveSim, editMode]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -91,29 +134,35 @@ export function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [menuOpen]);
 
+  const baseData: QuarterData = useMemo(() => {
+    if (period === 'ALL') {
+      return buildConsolidatedData(quartersMap, consolidatedTitle);
+    }
+    return quartersMap[period];
+  }, [quartersMap, period, consolidatedTitle]);
+
   const activeData: QuarterData = useMemo(() => {
-    const base = quartersMap[quarter];
-    if (!liveSim || simTick === 0) return base;
+    if (!liveSim || simTick === 0) return baseData;
     const wave = Math.round(Math.sin(simTick * 0.9) * 3);
     const wave2 = Math.round(Math.cos(simTick * 0.7) * 4);
     return {
-      ...base,
-      customerFeedback: Math.min(99, Math.max(40, base.customerFeedback + wave)),
-      conversionRate: Math.min(98, Math.max(10, base.conversionRate + wave2)),
-      newLeads: Math.max(2, base.newLeads + wave),
-      goalCompletionPercent: Math.min(98, Math.max(10, base.goalCompletionPercent + wave2)),
-      salesGrowthRate: Math.min(95, Math.max(5, base.salesGrowthRate + wave)),
-      points: base.points.map((pt, idx) => {
+      ...baseData,
+      customerFeedback: Math.min(99, Math.max(40, baseData.customerFeedback + wave)),
+      conversionRate: Math.min(98, Math.max(10, baseData.conversionRate + wave2)),
+      newLeads: Math.max(2, baseData.newLeads + wave),
+      goalCompletionPercent: Math.min(98, Math.max(10, baseData.goalCompletionPercent + wave2)),
+      salesGrowthRate: Math.min(95, Math.max(5, baseData.salesGrowthRate + wave)),
+      points: baseData.points.map((pt, idx) => {
         const delta = Math.round(Math.sin(simTick * 0.8 + idx * 0.6) * 5);
         return computePointMetrics(pt, pt.value + delta);
       }),
     };
-  }, [quartersMap, quarter, liveSim, simTick]);
+  }, [baseData, liveSim, simTick]);
 
-  const updateQuarter = (updater: (prev: QuarterData) => QuarterData) => {
+  const updateQuarter = (targetKey: QuarterKey, updater: (prev: QuarterData) => QuarterData) => {
     setQuartersMap((prev) => ({
       ...prev,
-      [quarter]: updater(prev[quarter]),
+      [targetKey]: updater(prev[targetKey]),
     }));
   };
 
@@ -121,32 +170,96 @@ export function App() {
     field: keyof Omit<QuarterData, 'key' | 'title' | 'subtitle' | 'points'>,
     value: number
   ) => {
-    updateQuarter((prev) => ({
+    if (period === 'ALL') {
+      const currentVal = baseData[field];
+      const diff = value - currentVal;
+      const isSumField = field === 'newLeads' || field === 'weeklyLeads';
+      const perQuarterDelta = isSumField ? Math.round(diff / 4) : diff;
+      setQuartersMap((prev) => {
+        const next = { ...prev };
+        (['Q1', 'Q2', 'Q3', 'Q4'] as QuarterKey[]).forEach((qKey) => {
+          const maxCap = isSumField ? 999 : 100;
+          next[qKey] = {
+            ...next[qKey],
+            [field]: Math.max(0, Math.min(maxCap, next[qKey][field] + perQuarterDelta)),
+          };
+        });
+        return next;
+      });
+      return;
+    }
+
+    updateQuarter(period, (prev) => ({
       ...prev,
       [field]: value,
     }));
   };
 
   const handleUpdatePoint = (index: number, newValue: number) => {
-    updateQuarter((prev) => ({
+    if (period === 'ALL') {
+      const sampleIndices = [0, 4, 9, 14, 19, 24, 29];
+      const qIndex = Math.floor(index / sampleIndices.length);
+      const posInQuarter = index % sampleIndices.length;
+      const qKeys: QuarterKey[] = ['Q1', 'Q2', 'Q3', 'Q4'];
+      const targetQ = qKeys[qIndex];
+      const targetPtIndex = sampleIndices[posInQuarter];
+      if (!targetQ || targetPtIndex === undefined) return;
+      updateQuarter(targetQ, (prev) => ({
+        ...prev,
+        points: prev.points.map((pt, i) =>
+          i === targetPtIndex ? computePointMetrics(pt, newValue) : pt
+        ),
+      }));
+      return;
+    }
+
+    updateQuarter(period, (prev) => ({
       ...prev,
       points: prev.points.map((pt, i) => (i === index ? computePointMetrics(pt, newValue) : pt)),
     }));
   };
 
   const handleApplyPreset = (preset: 'figma' | 'growth' | 'wave' | 'random') => {
+    if (period === 'ALL') return;
     const series = generatePresetSeries(preset);
-    updateQuarter((prev) => ({
+    updateQuarter(period, (prev) => ({
       ...prev,
       points: prev.points.map((pt, i) => computePointMetrics(pt, series[i] ?? pt.value)),
     }));
   };
 
+  const handleSelectPeriod = (nextPeriod: PeriodKey) => {
+    setAutoLoop(false);
+    setPeriod(nextPeriod);
+    setActiveTab('dashboard');
+    setReplayKey((k) => k + 1);
+  };
+
+  const handleToggleEdit = () => {
+    setActiveTab('dashboard');
+    setEditMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setAutoLoop(false);
+        setLiveSim(false);
+      }
+      return next;
+    });
+  };
+
+  const handleReplay = () => {
+    setActiveTab('dashboard');
+    setReplayKey((k) => k + 1);
+  };
+
   const handleResetAll = () => {
-    const fresh = createDefaultQuarters();
-    setQuartersMap(fresh);
-    setQuarter('Q1');
+    setQuartersMap(createDefaultQuarters());
+    setConsolidatedTitle(DEFAULT_CONSOLIDATED_TITLE);
+    setEditMode(false);
     setLiveSim(false);
+    setPeriod('Q1');
+    setAutoLoop(true);
+    setActiveTab('dashboard');
     setReplayKey((k) => k + 1);
     try {
       localStorage.removeItem(STORAGE_KEY);
@@ -156,13 +269,14 @@ export function App() {
   };
 
   const handleCardAction = (card: 'feedback' | 'leads' | 'profit') => {
+    setAutoLoop(false);
     if (card === 'feedback') setActiveTab('messages');
     if (card === 'leads') setActiveTab('analytics');
     if (card === 'profit') setActiveTab('reports');
   };
 
   return (
-    <div className="dashboard-stage">
+    <div className={`dashboard-stage ${isEmbed ? 'is-embed' : ''}`}>
       {/* Interactive Showcase Bar */}
       <div className="showcase-controls" role="toolbar" aria-label="Interactive Showcase Controls">
         <div className="controls-group">
@@ -170,25 +284,55 @@ export function App() {
             <button
               key={q}
               type="button"
-              className={`ctrl-pill ${quarter === q ? 'active' : ''}`}
-              onClick={() => {
-                setQuarter(q);
-                setActiveTab('dashboard');
-              }}
+              className={`ctrl-pill ${period === q ? 'active' : ''}`}
+              onClick={() => handleSelectPeriod(q)}
             >
               {q}
             </button>
           ))}
+          <button
+            type="button"
+            className={`ctrl-pill ${period === 'ALL' ? 'active-purple' : ''}`}
+            onClick={() => handleSelectPeriod('ALL')}
+            title="Consolidated All-Quarters FY 2026 Report"
+          >
+            All (FY)
+          </button>
         </div>
 
         <div className="controls-group">
           <button
             type="button"
-            className={`ctrl-pill ${editMode ? 'active-purple' : ''}`}
+            className={`ctrl-pill ${autoLoop && !editMode ? 'active-loop' : ''}`}
             onClick={() => {
+              if (editMode) setEditMode(false);
               setActiveTab('dashboard');
-              setEditMode((prev) => !prev);
+              setAutoLoop((prev) => !prev);
             }}
+            title={
+              autoLoop
+                ? 'Stop automatic quarter-by-quarter loop'
+                : 'Play automatic quarter-by-quarter loop'
+            }
+          >
+            {autoLoop && !editMode ? (
+              <>
+                <span className="loop-pulse-dot" />
+                <Pause size={12} />
+                <span>Stop Loop</span>
+              </>
+            ) : (
+              <>
+                <Play size={12} />
+                <span>Auto Loop</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            className={`ctrl-pill ${editMode ? 'active-purple' : ''}`}
+            onClick={handleToggleEdit}
           >
             <Pencil size={13} />
             <span>{editMode ? 'Editing On' : 'Edit Data'}</span>
@@ -196,17 +340,8 @@ export function App() {
 
           <button
             type="button"
-            className={`ctrl-pill ${liveSim ? 'active-live' : ''}`}
-            onClick={() => setLiveSim((prev) => !prev)}
-          >
-            {liveSim ? <Square size={12} /> : <Play size={12} />}
-            <span>{liveSim ? 'Stop Live' : 'Live Pulse'}</span>
-          </button>
-
-          <button
-            type="button"
             className="ctrl-pill"
-            onClick={() => setReplayKey((k) => k + 1)}
+            onClick={handleReplay}
             title="Replay entrance & chart animations"
           >
             <Sparkles size={13} />
@@ -217,7 +352,7 @@ export function App() {
             type="button"
             className="ctrl-pill"
             onClick={handleResetAll}
-            title="Restore original Figma Q1 data"
+            title="Restore Figma Q1 baseline and restart loop"
           >
             <RotateCcw size={13} />
             <span>Reset</span>
@@ -233,7 +368,10 @@ export function App() {
               key={item.id}
               type="button"
               className={`sidebar-btn ${activeTab === item.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => {
+                if (item.id !== 'dashboard') setAutoLoop(false);
+                setActiveTab(item.id);
+              }}
               aria-label={item.label}
               aria-current={activeTab === item.id ? 'page' : undefined}
             >
@@ -248,13 +386,8 @@ export function App() {
           <button
             type="button"
             className="brand-btn"
-            onClick={() => {
-              setActiveTab('dashboard');
-              setQuarter('Q1');
-              setLiveSim(false);
-              setReplayKey((k) => k + 1);
-            }}
-            title="Replay Q1 Sales Report"
+            onClick={handleResetAll}
+            title="Reset to Q1 Sales Report & Auto Loop"
           >
             <BrandLogo />
           </button>
@@ -265,19 +398,24 @@ export function App() {
                 type="text"
                 className="report-title-input"
                 value={activeData.title}
-                onChange={(e) =>
-                  updateQuarter((prev) => ({
-                    ...prev,
-                    title: e.target.value.toUpperCase(),
-                  }))
-                }
+                onChange={(e) => {
+                  const val = e.target.value.toUpperCase();
+                  if (period === 'ALL') {
+                    setConsolidatedTitle(val);
+                  } else {
+                    updateQuarter(period, (prev) => ({
+                      ...prev,
+                      title: val,
+                    }));
+                  }
+                }}
                 aria-label="Edit report title"
-                maxLength={32}
+                maxLength={36}
               />
             ) : (
               <h1
                 className="report-title"
-                onClick={() => setEditMode(true)}
+                onClick={handleToggleEdit}
                 title="Click to edit title & metrics"
                 style={{ cursor: 'pointer' }}
               >
@@ -297,7 +435,10 @@ export function App() {
             <button
               type="button"
               className={`nav-link ${activeTab === 'help' ? 'active' : ''}`}
-              onClick={() => setActiveTab('help')}
+              onClick={() => {
+                setAutoLoop(false);
+                setActiveTab('help');
+              }}
             >
               Support
             </button>
@@ -321,15 +462,15 @@ export function App() {
             {menuOpen && (
               <div className="header-popover" role="dialog" aria-label="Dashboard Controls">
                 <div className="popover-label">Quarter Period</div>
-                <div className="quarter-grid">
-                  {(['Q1', 'Q2', 'Q3', 'Q4'] as QuarterKey[]).map((q) => (
+                <div className="quarter-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+                  {(['Q1', 'Q2', 'Q3', 'Q4', 'ALL'] as PeriodKey[]).map((q) => (
                     <button
                       key={q}
                       type="button"
-                      className={`quarter-chip ${quarter === q ? 'active' : ''}`}
-                      onClick={() => setQuarter(q)}
+                      className={`quarter-chip ${period === q ? 'active' : ''}`}
+                      onClick={() => handleSelectPeriod(q)}
                     >
-                      {q}
+                      {q === 'ALL' ? 'All' : q}
                     </button>
                   ))}
                 </div>
@@ -340,7 +481,19 @@ export function App() {
                     type="button"
                     className="popover-action"
                     onClick={() => {
-                      setEditMode((prev) => !prev);
+                      if (editMode) setEditMode(false);
+                      setAutoLoop((prev) => !prev);
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <span>Auto-Loop Quarters</span>
+                    <span className={`live-dot ${autoLoop && !editMode ? 'on' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    className="popover-action"
+                    onClick={() => {
+                      handleToggleEdit();
                       setMenuOpen(false);
                     }}
                   >
@@ -352,7 +505,7 @@ export function App() {
                     className="popover-action"
                     onClick={() => setLiveSim((prev) => !prev)}
                   >
-                    <span>Live Pulse Animation</span>
+                    <span>Live Stream Pulse</span>
                     <span className={`live-dot ${liveSim ? 'on' : ''}`} />
                   </button>
                   <button
@@ -360,7 +513,6 @@ export function App() {
                     className="popover-action"
                     onClick={() => {
                       handleResetAll();
-                      setActiveTab('dashboard');
                       setMenuOpen(false);
                     }}
                   >
@@ -407,7 +559,7 @@ export function App() {
         <span>
           {editMode
             ? 'Edit Mode Active — drag sliders or chart nodes (auto-saved locally)'
-            : `Live Interactive UI • ${activeData.subtitle}${liveSim ? ' • Live Pulse Active' : ''}`}
+            : `${activeData.subtitle}${autoLoop ? ' • Looping Q1 → Q2 → Q3 → Q4 → Consolidated' : ''}${liveSim ? ' • Live Pulse' : ''}`}
         </span>
         <span>
           Selected Work Showcase for{' '}

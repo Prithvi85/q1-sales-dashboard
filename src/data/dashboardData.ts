@@ -1,4 +1,7 @@
 export type QuarterKey = 'Q1' | 'Q2' | 'Q3' | 'Q4';
+export type PeriodKey = QuarterKey | 'ALL';
+
+export const LOOP_SEQUENCE: PeriodKey[] = ['Q1', 'Q2', 'Q3', 'Q4', 'ALL'];
 
 export type NavTab = 'dashboard' | 'messages' | 'reports' | 'analytics' | 'help';
 
@@ -6,6 +9,7 @@ export interface SalesPoint {
   id: number;
   label: string;
   fullDate: string;
+  quarterTag?: QuarterKey;
   value: number;
   revenue: number;
   dealsClosed: number;
@@ -13,7 +17,7 @@ export interface SalesPoint {
 }
 
 export interface QuarterData {
-  key: QuarterKey;
+  key: PeriodKey;
   title: string;
   subtitle: string;
   customerFeedback: number;
@@ -79,7 +83,8 @@ export function computePointMetrics(point: SalesPoint, newValue: number): SalesP
 function buildQuarterPoints(
   values: number[],
   months: [string, string, string],
-  year: string
+  year: string,
+  quarterTag: QuarterKey
 ): SalesPoint[] {
   return values.map((value, idx) => {
     const monthIndex = Math.floor(idx / 10);
@@ -97,6 +102,7 @@ function buildQuarterPoints(
       id: idx + 1,
       label: `${monthNum}/${paddedDay}`,
       fullDate: `${months[monthIndex]} ${day}, ${year}`,
+      quarterTag,
       value,
       revenue: 0,
       dealsClosed: 0,
@@ -120,7 +126,7 @@ export function createDefaultQuarters(): Record<QuarterKey, QuarterData> {
       goalCompletionPercent: 62,
       profitMargin: 40,
       salesGrowthRate: 15,
-      points: buildQuarterPoints(Q1_DEFAULT_VALUES, ['Jan', 'Feb', 'Mar'], '2026'),
+      points: buildQuarterPoints(Q1_DEFAULT_VALUES, ['Jan', 'Feb', 'Mar'], '2026', 'Q1'),
     },
     Q2: {
       key: 'Q2',
@@ -134,7 +140,7 @@ export function createDefaultQuarters(): Record<QuarterKey, QuarterData> {
       goalCompletionPercent: 79,
       profitMargin: 46,
       salesGrowthRate: 24,
-      points: buildQuarterPoints(Q2_VALUES, ['Apr', 'May', 'Jun'], '2026'),
+      points: buildQuarterPoints(Q2_VALUES, ['Apr', 'May', 'Jun'], '2026', 'Q2'),
     },
     Q3: {
       key: 'Q3',
@@ -148,7 +154,7 @@ export function createDefaultQuarters(): Record<QuarterKey, QuarterData> {
       goalCompletionPercent: 71,
       profitMargin: 43,
       salesGrowthRate: 19,
-      points: buildQuarterPoints(Q3_VALUES, ['Jul', 'Aug', 'Sep'], '2026'),
+      points: buildQuarterPoints(Q3_VALUES, ['Jul', 'Aug', 'Sep'], '2026', 'Q3'),
     },
     Q4: {
       key: 'Q4',
@@ -162,8 +168,55 @@ export function createDefaultQuarters(): Record<QuarterKey, QuarterData> {
       goalCompletionPercent: 91,
       profitMargin: 52,
       salesGrowthRate: 31,
-      points: buildQuarterPoints(Q4_VALUES, ['Oct', 'Nov', 'Dec'], '2026'),
+      points: buildQuarterPoints(Q4_VALUES, ['Oct', 'Nov', 'Dec'], '2026', 'Q4'),
     },
+  };
+}
+
+export const DEFAULT_CONSOLIDATED_TITLE = 'ALL QUARTERS SALES REPORT';
+
+export function buildConsolidatedData(
+  quarters: Record<QuarterKey, QuarterData>,
+  customTitle?: string
+): QuarterData {
+  const list = [quarters.Q1, quarters.Q2, quarters.Q3, quarters.Q4];
+  const avg = (getter: (q: QuarterData) => number) =>
+    Math.round(list.reduce((acc, q) => acc + getter(q), 0) / list.length);
+  const sum = (getter: (q: QuarterData) => number) =>
+    list.reduce((acc, q) => acc + getter(q), 0);
+
+  // Sample 7 checkpoints per quarter (28 points across Q1-Q4) so all 4 quarters fit cleanly on one axis
+  const sampleIndices = [0, 4, 9, 14, 19, 24, 29];
+  const points: SalesPoint[] = [];
+  let runningId = 1;
+
+  list.forEach((q) => {
+    sampleIndices.forEach((ptIdx, posInQuarter) => {
+      const src = q.points[ptIdx] ?? q.points[q.points.length - 1];
+      if (!src) return;
+      points.push({
+        ...src,
+        id: runningId++,
+        quarterTag: q.key as QuarterKey,
+        label: posInQuarter === 0 ? `${q.key}` : src.label,
+        fullDate: `${q.key} · ${src.fullDate}`,
+      });
+    });
+  });
+
+  return {
+    key: 'ALL',
+    title: customTitle || DEFAULT_CONSOLIDATED_TITLE,
+    subtitle: 'Consolidated FY 2026 (Q1 – Q4)',
+    customerFeedback: avg((q) => q.customerFeedback),
+    conversionRate: avg((q) => q.conversionRate),
+    newLeads: sum((q) => q.newLeads),
+    dailyGoalPercent: avg((q) => q.dailyGoalPercent),
+    weeklyLeads: sum((q) => q.weeklyLeads),
+    goalCompletionPercent: avg((q) => q.goalCompletionPercent),
+    profitMargin: avg((q) => q.profitMargin),
+    salesGrowthRate: avg((q) => q.salesGrowthRate),
+    points,
   };
 }
 

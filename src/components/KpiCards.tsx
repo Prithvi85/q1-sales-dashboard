@@ -28,7 +28,6 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
     return () => cancelAnimationFrame(id);
   }, [replayKey, data.key]);
 
-  // Smooth count-up animations
   const animFeedback = useCountUp(data.customerFeedback, 750, replayKey);
   const animConversion = useCountUp(data.conversionRate, 750, replayKey);
   const animNewLeads = useCountUp(data.newLeads, 750, replayKey);
@@ -38,7 +37,6 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
   const animProfitMargin = useCountUp(data.profitMargin, 750, replayKey);
   const animSalesGrowth = useCountUp(data.salesGrowthRate, 750, replayKey);
 
-  // Donut geometry for New Leads Goal Ring
   const size = 128;
   const strokeWidth = 8.5;
   const radius = (size - strokeWidth) / 2;
@@ -52,6 +50,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
 
   const convWidth = revealBars ? Math.max(0, Math.min(100, data.conversionRate)) : 0;
   const growthWidth = revealBars ? Math.max(0, Math.min(100, data.salesGrowthRate)) : 0;
+  const isAll = data.key === 'ALL';
 
   return (
     <section className="kpi-grid" aria-label="Key Performance Indicators">
@@ -85,7 +84,9 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
               <div className="progress-fill" style={{ width: `${convWidth}%` }} />
             </div>
           </div>
-          <div className="kpi-footer-label">Conversion Rate</div>
+          <div className="kpi-footer-label">
+            {isAll ? 'Avg Conversion Rate' : 'Conversion Rate'}
+          </div>
 
           {editMode && (
             <div className="kpi-editor" onClick={(e) => e.stopPropagation()}>
@@ -142,7 +143,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         title={editMode ? undefined : 'Click to inspect lead breakdown'}
       >
         <div className="kpi-header">
-          <span className="kpi-label">NEW LEADS</span>
+          <span className="kpi-label">{isAll ? 'TOTAL NEW LEADS' : 'NEW LEADS'}</span>
           <NineDotsGridIcon />
         </div>
 
@@ -154,11 +155,11 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
             <div className="leads-sublist">
               <div className="leads-subrow">
                 <strong>{editMode ? data.dailyGoalPercent : animDailyGoal}%</strong>
-                <span>Daily Goal</span>
+                <span>{isAll ? 'Avg Daily Goal' : 'Daily Goal'}</span>
               </div>
               <div className="leads-subrow">
                 <strong>{editMode ? data.weeklyLeads : animWeeklyLeads}</strong>
-                <span>This week</span>
+                <span>{isAll ? 'All 4 Qtrs' : 'This week'}</span>
               </div>
             </div>
           </div>
@@ -204,7 +205,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
               <input
                 type="range"
                 min={0}
-                max={200}
+                max={isAll ? 500 : 200}
                 value={data.newLeads}
                 onChange={(e) => onUpdateField('newLeads', Number(e.target.value))}
               />
@@ -251,7 +252,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
                 />
               </label>
               <label>
-                Weekly
+                {isAll ? 'Total' : 'Weekly'}
                 <input
                   type="number"
                   min={0}
@@ -278,7 +279,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
       >
         <div>
           <div className="kpi-header">
-            <span className="kpi-label">PROFIT MARGIN</span>
+            <span className="kpi-label">{isAll ? 'AVG PROFIT MARGIN' : 'PROFIT MARGIN'}</span>
             <ProfitTrendIcon />
           </div>
           <div className="kpi-value">{editMode ? data.profitMargin : animProfitMargin}%</div>
@@ -297,7 +298,9 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
               <div className="progress-fill" style={{ width: `${growthWidth}%` }} />
             </div>
           </div>
-          <div className="kpi-footer-label">Sales Growth Rate</div>
+          <div className="kpi-footer-label">
+            {isAll ? 'Avg Sales Growth Rate' : 'Sales Growth Rate'}
+          </div>
 
           {editMode && (
             <div className="kpi-editor" onClick={(e) => e.stopPropagation()}>

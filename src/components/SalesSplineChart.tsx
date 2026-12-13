@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SalesPoint } from '../data/dashboardData';
+import { PeriodKey, SalesPoint } from '../data/dashboardData';
 
 interface SalesSplineChartProps {
   points: SalesPoint[];
-  quarterLabel: string;
+  quarterLabel: PeriodKey;
   editMode: boolean;
   replayKey: number;
   onUpdatePoint: (index: number, newValue: number) => void;
@@ -69,6 +69,7 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({
   const plotHeight = svgHeight - padTop - padBottom;
 
   const yTicks = [100, 75, 50, 25, 0];
+  const isAll = quarterLabel === 'ALL';
 
   const coords: Coord[] = useMemo(() => {
     const count = Math.max(1, points.length - 1);
@@ -90,7 +91,6 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({
     return `${pathData} L ${coords[coords.length - 1].x.toFixed(2)} ${baseY} L ${coords[0].x.toFixed(2)} ${baseY} Z`;
   }, [coords, pathData, plotHeight]);
 
-  // Trigger smooth SVG stroke draw-in animation on mount, quarter switch, or replay
   useEffect(() => {
     const el = pathRef.current;
     if (!el) return;
@@ -177,9 +177,13 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({
         <div className="chart-legend">
           <span className="legend-item">
             <span className="legend-swatch" />
-            <span>{quarterLabel} Sales Velocity Index (0–100)</span>
+            <span>
+              {isAll
+                ? 'Consolidated FY 2026 Velocity Index (Q1 – Q4)'
+                : `${quarterLabel} Sales Velocity Index (0–100)`}
+            </span>
           </span>
-          {editMode && (
+          {editMode && !isAll && (
             <div className="chart-presets">
               <button type="button" className="preset-pill" onClick={() => onApplyPreset('figma')}>
                 Figma Q1
@@ -277,28 +281,34 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({
             );
           })}
 
-          {coords.map((c, idx) => (
-            <g key={c.point.id}>
-              <line
-                x1={c.x}
-                y1={padTop}
-                x2={c.x}
-                y2={padTop + plotHeight}
-                stroke="#c7ccd5"
-                strokeWidth={idx === 0 || idx === coords.length - 1 ? 1.2 : 0.85}
-              />
-              <text
-                x={c.x}
-                y={padTop + plotHeight + 18}
-                textAnchor="middle"
-                fontSize="10"
-                fontWeight={activeIdx === idx ? '700' : '600'}
-                fill={activeIdx === idx ? '#8b2df5' : '#1f2937'}
-              >
-                {c.point.label}
-              </text>
-            </g>
-          ))}
+          {coords.map((c, idx) => {
+            const isQuarterBoundary = isAll && idx % 7 === 0;
+            return (
+              <g key={c.point.id}>
+                <line
+                  x1={c.x}
+                  y1={padTop}
+                  x2={c.x}
+                  y2={padTop + plotHeight}
+                  stroke={isQuarterBoundary ? '#94a3b8' : '#c7ccd5'}
+                  strokeWidth={
+                    idx === 0 || idx === coords.length - 1 || isQuarterBoundary ? 1.25 : 0.85
+                  }
+                  strokeDasharray={isQuarterBoundary && idx > 0 ? '4 3' : undefined}
+                />
+                <text
+                  x={c.x}
+                  y={padTop + plotHeight + 18}
+                  textAnchor="middle"
+                  fontSize={isQuarterBoundary ? '11' : '10'}
+                  fontWeight={activeIdx === idx || isQuarterBoundary ? '700' : '600'}
+                  fill={activeIdx === idx || isQuarterBoundary ? '#8b2df5' : '#1f2937'}
+                >
+                  {c.point.label}
+                </text>
+              </g>
+            );
+          })}
 
           <path
             d={areaPath}
@@ -343,7 +353,7 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({
             const isActive = activeIdx === idx;
             const nodeR = isActive ? 6.5 : editMode ? 4.8 : 3.6;
             return (
-              <g key={`${replayKey}-${c.point.id}`}>
+              <g key={`${replayKey}-${quarterLabel}-${c.point.id}`}>
                 {isActive && (
                   <circle
                     cx={c.x}
