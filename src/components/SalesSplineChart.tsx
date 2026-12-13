@@ -1,9 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SalesPoint } from '../data/dashboardData';
 
 interface SalesSplineChartProps {
   points: SalesPoint[];
   quarterLabel: string;
+  editMode: boolean;
+  replayKey: number;
+  onUpdatePoint: (index: number, newValue: number) => void;
+  onApplyPreset: (preset: 'figma' | 'growth' | 'wave' | 'random') => void;
 }
 
 interface Coord {
@@ -37,9 +41,22 @@ function buildSmoothSplinePath(coords: Coord[], minY: number, maxY: number): str
   return d;
 }
 
-export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({ points, quarterLabel }) => {
+export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({
+  points,
+  quarterLabel,
+  editMode,
+  replayKey,
+  onUpdatePoint,
+  onApplyPreset,
+}) => {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [pinnedIdx, setPinnedIdx] = useState<number | null>(null);
+  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
+  const [dashLength, setDashLength] = useState<number | null>(null);
+  const [drawn, setDrawn] = useState(false);
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const pathRef = useRef<SVGPathElement>(null);
 
   const svgWidth = 1080;
   const svgHeight = 310;
@@ -73,12 +90,33 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({ points, quar
     return `${pathData} L ${coords[coords.length - 1].x.toFixed(2)} ${baseY} L ${coords[0].x.toFixed(2)} ${baseY} Z`;
   }, [coords, pathData, plotHeight]);
 
-  const activeIdx = hoveredIdx ?? pinnedIdx;
+  // Trigger smooth SVG stroke draw-in animation on mount, quarter switch, or replay
+  useEffect(() => {
+    const el = pathRef.current;
+    if (!el) return;
+    const len = el.getTotalLength();
+    setDashLength(len);
+    setDrawn(false);
+    const id = requestAnimationFrame(() => {
+      requestAnimationFrame(() => setDrawn(true));
+    });
+    const clearTimer = window.setTimeout(() => {
+      setDashLength(null);
+    }, 1250);
+    return () => {
+      cancelAnimationFrame(id);
+      window.clearTimeout(clearTimer);
+    };
+  }, [replayKey, quarterLabel]);
+
+  const activeIdx = draggingIdx ?? hoveredIdx ?? pinnedIdx;
   const activeCoord = activeIdx !== null ? coords[activeIdx] : null;
 
-  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = ((e.clientX - rect.left) / rect.width) * svgWidth;
+  const getClosestIndexFromClientX = (clientX: number): number => {
+    const svg = svgRef.current;
+    if (!svg) return 0;
+    const rect = svg.getBoundingClientRect();
+    const relX = ((clientX - rect.left) / rect.width) * svgWidth;
     let closest = 0;
     let minDist = Infinity;
     coords.forEach((c, idx) => {
@@ -88,7 +126,45 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({ points, quar
         closest = idx;
       }
     });
-    setHoveredIdx(closest);
+    return closest;
+  };
+
+  const getValueFromClientY = (clientY: number): number => {
+    const svg = svgRef.current;
+    if (!svg) return 50;
+    const rect = svg.getBoundingClientRect();
+    const relY = ((clientY - rect.top) / rect.height) * svgHeight;
+    const clampedY = Math.max(padTop, Math.min(padTop + plotHeight, relY));
+    return Math.round(100 - ((clampedY - padTop) / plotHeight) * 100);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    const idx = getClosestIndexFromClientX(e.clientX);
+    if (editMode) {
+      e.currentTarget.setPointerCapture(e.pointerId);
+      setDraggingIdx(idx);
+      setHoveredIdx(idx);
+      onUpdatePoint(idx, getValueFromClientY(e.clientY));
+    } else {
+      setPinnedIdx((prev) => (prev === idx ? null : idx));
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (draggingIdx !== null && editMode) {
+      onUpdatePoint(draggingIdx, getValueFromClientY(e.clientY));
+      return;
+    }
+    setHoveredIdx(getClosestIndexFromClientX(e.clientX));
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (draggingIdx !== null) {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      setDraggingIdx(null);
+    }
   };
 
   const tooltipLeftPct = activeCoord
@@ -103,11 +179,31 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({ points, quar
             <span className="legend-swatch" />
             <span>{quarterLabel} Sales Velocity Index (0–100)</span>
           </span>
+          {editMode && (
+            <div className="chart-presets">
+              <button type="button" className="preset-pill" onClick={() => onApplyPreset('figma')}>
+                Figma Q1
+              </button>
+              <button type="button" className="preset-pill" onClick={() => onApplyPreset('growth')}>
+                Growth
+              </button>
+              <button type="button" className="preset-pill" onClick={() => onApplyPreset('wave')}>
+                Wave
+              </button>
+              <button type="button" className="preset-pill" onClick={() => onApplyPreset('random')}>
+                Randomize
+              </button>
+            </div>
+          )}
         </div>
         <span>
-          {activeCoord
-            ? `Selected: ${activeCoord.point.fullDate} • Index ${activeCoord.point.value}`
-            : 'Hover or click any point to inspect daily revenue'}
+          {editMode
+            ? draggingIdx !== null
+              ? `Dragging ${points[draggingIdx].fullDate}: ${points[draggingIdx].value}`
+              : 'Drag any blue node up or down to reshape the curve'
+            : activeCoord
+              ? `Selected: ${activeCoord.point.fullDate} • Index ${activeCoord.point.value}`
+              : 'Hover or click any point to inspect daily revenue'}
         </span>
       </div>
 
@@ -131,20 +227,26 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({ points, quar
         )}
 
         <svg
+          ref={svgRef}
           viewBox={`0 0 ${svgWidth} ${svgHeight}`}
           width="100%"
-          style={{ display: 'block', overflow: 'visible', cursor: 'crosshair' }}
-          onMouseMove={handleMouseMove}
-          onMouseLeave={() => setHoveredIdx(null)}
-          onClick={() => {
-            if (hoveredIdx !== null) {
-              setPinnedIdx((prev) => (prev === hoveredIdx ? null : hoveredIdx));
-            }
+          style={{
+            display: 'block',
+            overflow: 'visible',
+            cursor: editMode ? (draggingIdx !== null ? 'grabbing' : 'ns-resize') : 'crosshair',
+            touchAction: editMode ? 'none' : 'auto',
+          }}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          onPointerLeave={() => {
+            if (draggingIdx === null) setHoveredIdx(null);
           }}
         >
           <defs>
             <linearGradient id="salesAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#8b2df5" stopOpacity="0.14" />
+              <stop offset="0%" stopColor="#8b2df5" stopOpacity="0.16" />
               <stop offset="100%" stopColor="#8b2df5" stopOpacity="0.0" />
             </linearGradient>
           </defs>
@@ -198,7 +300,14 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({ points, quar
             </g>
           ))}
 
-          <path d={areaPath} fill="url(#salesAreaGrad)" />
+          <path
+            d={areaPath}
+            fill="url(#salesAreaGrad)"
+            style={{
+              opacity: dashLength !== null && !drawn ? 0 : 1,
+              transition: 'opacity 0.9s ease 0.2s',
+            }}
+          />
 
           {activeCoord && (
             <line
@@ -213,27 +322,51 @@ export const SalesSplineChart: React.FC<SalesSplineChartProps> = ({ points, quar
           )}
 
           <path
+            ref={pathRef}
             d={pathData}
             fill="none"
             stroke="#8b2df5"
             strokeWidth="2.4"
             strokeLinecap="round"
             strokeLinejoin="round"
+            strokeDasharray={dashLength !== null ? dashLength : undefined}
+            strokeDashoffset={dashLength !== null ? (drawn ? 0 : dashLength) : undefined}
+            style={{
+              transition:
+                dashLength !== null
+                  ? 'stroke-dashoffset 1.15s cubic-bezier(0.22, 1, 0.36, 1)'
+                  : undefined,
+            }}
           />
 
           {coords.map((c, idx) => {
             const isActive = activeIdx === idx;
+            const nodeR = isActive ? 6.5 : editMode ? 4.8 : 3.6;
             return (
-              <circle
-                key={c.point.id}
-                cx={c.x}
-                cy={c.y}
-                r={isActive ? 6 : 3.6}
-                fill={isActive ? '#8b2df5' : '#98b9e8'}
-                stroke={isActive ? '#ffffff' : '#6c97d8'}
-                strokeWidth={isActive ? 2.2 : 0.8}
-                style={{ transition: 'r 0.14s ease, fill 0.14s ease' }}
-              />
+              <g key={`${replayKey}-${c.point.id}`}>
+                {isActive && (
+                  <circle
+                    cx={c.x}
+                    cy={c.y}
+                    r={11}
+                    fill="rgba(139, 45, 245, 0.16)"
+                    className="node-pulse-ring"
+                  />
+                )}
+                <circle
+                  cx={c.x}
+                  cy={c.y}
+                  r={nodeR}
+                  fill={isActive ? '#8b2df5' : '#98b9e8'}
+                  stroke={isActive ? '#ffffff' : editMode ? '#8b2df5' : '#6c97d8'}
+                  strokeWidth={isActive ? 2.2 : editMode ? 1.4 : 0.8}
+                  className="chart-node-pop"
+                  style={{
+                    animationDelay: `${idx * 22}ms`,
+                    transition: draggingIdx === idx ? 'none' : 'r 0.14s ease, fill 0.14s ease',
+                  }}
+                />
+              </g>
             );
           })}
         </svg>

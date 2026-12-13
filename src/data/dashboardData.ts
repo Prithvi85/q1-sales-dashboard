@@ -45,7 +45,7 @@ export interface ChannelMetric {
   share: number;
 }
 
-const Q1_VALUES = [
+export const Q1_DEFAULT_VALUES = [
   38, 40, 8, 41, 94, 2, 74, 8, 57, 80, 36, 66, 56, 48, 62, 87, 21, 48, 43, 10,
   31, 36, 95, 44, 76, 6, 35, 18, 43, 72,
 ];
@@ -65,6 +65,17 @@ const Q4_VALUES = [
   75, 84, 98, 87, 91, 76, 82, 89, 95, 99,
 ];
 
+export function computePointMetrics(point: SalesPoint, newValue: number): SalesPoint {
+  const clamped = Math.max(0, Math.min(100, Math.round(newValue)));
+  return {
+    ...point,
+    value: clamped,
+    revenue: Math.round(clamped * 420 + 1850),
+    dealsClosed: Math.max(1, Math.round(clamped / 11)),
+    leadsAdded: Math.max(2, Math.round(clamped / 4.2)),
+  };
+}
+
 function buildQuarterPoints(
   values: number[],
   months: [string, string, string],
@@ -82,76 +93,96 @@ function buildQuarterPoints(
             ? monthIndex + 7
             : monthIndex + 10;
     const paddedDay = String(day).padStart(2, '0');
-    return {
+    const base: SalesPoint = {
       id: idx + 1,
       label: `${monthNum}/${paddedDay}`,
       fullDate: `${months[monthIndex]} ${day}, ${year}`,
       value,
-      revenue: Math.round(value * 420 + 1850),
-      dealsClosed: Math.max(1, Math.round(value / 11)),
-      leadsAdded: Math.max(2, Math.round(value / 4.2)),
+      revenue: 0,
+      dealsClosed: 0,
+      leadsAdded: 0,
     };
+    return computePointMetrics(base, value);
   });
 }
 
-export const QUARTERS: Record<QuarterKey, QuarterData> = {
-  Q1: {
-    key: 'Q1',
-    title: 'Q1 SALES REPORT',
-    subtitle: 'Jan – Mar 2026',
-    customerFeedback: 85,
-    conversionRate: 75,
-    newLeads: 21,
-    dailyGoalPercent: 60,
-    weeklyLeads: 72,
-    goalCompletionPercent: 62,
-    profitMargin: 40,
-    salesGrowthRate: 15,
-    points: buildQuarterPoints(Q1_VALUES, ['Jan', 'Feb', 'Mar'], '2026'),
-  },
-  Q2: {
-    key: 'Q2',
-    title: 'Q2 SALES REPORT',
-    subtitle: 'Apr – Jun 2026',
-    customerFeedback: 91,
-    conversionRate: 82,
-    newLeads: 34,
-    dailyGoalPercent: 78,
-    weeklyLeads: 96,
-    goalCompletionPercent: 79,
-    profitMargin: 46,
-    salesGrowthRate: 24,
-    points: buildQuarterPoints(Q2_VALUES, ['Apr', 'May', 'Jun'], '2026'),
-  },
-  Q3: {
-    key: 'Q3',
-    title: 'Q3 SALES REPORT',
-    subtitle: 'Jul – Sep 2026',
-    customerFeedback: 88,
-    conversionRate: 79,
-    newLeads: 29,
-    dailyGoalPercent: 72,
-    weeklyLeads: 84,
-    goalCompletionPercent: 71,
-    profitMargin: 43,
-    salesGrowthRate: 19,
-    points: buildQuarterPoints(Q3_VALUES, ['Jul', 'Aug', 'Sep'], '2026'),
-  },
-  Q4: {
-    key: 'Q4',
-    title: 'Q4 SALES REPORT',
-    subtitle: 'Oct – Dec 2026',
-    customerFeedback: 94,
-    conversionRate: 88,
-    newLeads: 42,
-    dailyGoalPercent: 86,
-    weeklyLeads: 118,
-    goalCompletionPercent: 91,
-    profitMargin: 52,
-    salesGrowthRate: 31,
-    points: buildQuarterPoints(Q4_VALUES, ['Oct', 'Nov', 'Dec'], '2026'),
-  },
-};
+export function createDefaultQuarters(): Record<QuarterKey, QuarterData> {
+  return {
+    Q1: {
+      key: 'Q1',
+      title: 'Q1 SALES REPORT',
+      subtitle: 'Jan – Mar 2026',
+      customerFeedback: 85,
+      conversionRate: 75,
+      newLeads: 21,
+      dailyGoalPercent: 60,
+      weeklyLeads: 72,
+      goalCompletionPercent: 62,
+      profitMargin: 40,
+      salesGrowthRate: 15,
+      points: buildQuarterPoints(Q1_DEFAULT_VALUES, ['Jan', 'Feb', 'Mar'], '2026'),
+    },
+    Q2: {
+      key: 'Q2',
+      title: 'Q2 SALES REPORT',
+      subtitle: 'Apr – Jun 2026',
+      customerFeedback: 91,
+      conversionRate: 82,
+      newLeads: 34,
+      dailyGoalPercent: 78,
+      weeklyLeads: 96,
+      goalCompletionPercent: 79,
+      profitMargin: 46,
+      salesGrowthRate: 24,
+      points: buildQuarterPoints(Q2_VALUES, ['Apr', 'May', 'Jun'], '2026'),
+    },
+    Q3: {
+      key: 'Q3',
+      title: 'Q3 SALES REPORT',
+      subtitle: 'Jul – Sep 2026',
+      customerFeedback: 88,
+      conversionRate: 79,
+      newLeads: 29,
+      dailyGoalPercent: 72,
+      weeklyLeads: 84,
+      goalCompletionPercent: 71,
+      profitMargin: 43,
+      salesGrowthRate: 19,
+      points: buildQuarterPoints(Q3_VALUES, ['Jul', 'Aug', 'Sep'], '2026'),
+    },
+    Q4: {
+      key: 'Q4',
+      title: 'Q4 SALES REPORT',
+      subtitle: 'Oct – Dec 2026',
+      customerFeedback: 94,
+      conversionRate: 88,
+      newLeads: 42,
+      dailyGoalPercent: 86,
+      weeklyLeads: 118,
+      goalCompletionPercent: 91,
+      profitMargin: 52,
+      salesGrowthRate: 31,
+      points: buildQuarterPoints(Q4_VALUES, ['Oct', 'Nov', 'Dec'], '2026'),
+    },
+  };
+}
+
+export const QUARTERS = createDefaultQuarters();
+
+export function generatePresetSeries(preset: 'figma' | 'growth' | 'wave' | 'random'): number[] {
+  if (preset === 'figma') return [...Q1_DEFAULT_VALUES];
+  if (preset === 'growth') {
+    return Array.from({ length: 30 }, (_, i) =>
+      Math.min(98, Math.round(18 + i * 2.5 + Math.sin(i * 0.8) * 10))
+    );
+  }
+  if (preset === 'wave') {
+    return Array.from({ length: 30 }, (_, i) =>
+      Math.round(50 + Math.sin(i * 0.55) * 34 + Math.cos(i * 0.25) * 10)
+    );
+  }
+  return Array.from({ length: 30 }, () => Math.floor(10 + Math.random() * 85));
+}
 
 export const FEEDBACK_ITEMS: FeedbackItem[] = [
   {
